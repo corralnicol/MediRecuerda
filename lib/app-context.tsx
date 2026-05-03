@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useState, useCallback, ReactNode, useEffect } from "react";
+import { createContext, useContext, useState, useCallback, ReactNode, useEffect, useRef } from "react";
 
 export interface Medication {
   id: string;
@@ -53,6 +53,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [pendingReminder, setPendingReminder] = useState<PendingReminder | null>(null);
   const [history, setHistory] = useState<MedicationHistoryEntry[]>([]);
   const [snoozedReminders, setSnoozedReminders] = useState<{ medications: Medication[]; snoozeTime: Date }[]>([]);
+  const pendingReminderRef = useRef<PendingReminder | null>(null);
+  pendingReminderRef.current = pendingReminder;
 
   const login = useCallback((userData: User) => {
     setUser(userData);
@@ -152,14 +154,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       );
 
       if (matchingMedications.length > 0) {
-        // Check if we already have a pending reminder for these same medications
-        const pendingIds = pendingReminder?.medications.map((m) => m.id) || [];
+        const currentPending = pendingReminderRef.current;
+        const pendingIds = currentPending?.medications.map((m) => m.id) || [];
         const newIds = matchingMedications.map((m) => m.id);
         const isSameSet =
           pendingIds.length === newIds.length &&
           pendingIds.every((id) => newIds.includes(id));
 
-        if (!pendingReminder || !isSameSet) {
+        if (!currentPending || !isSameSet) {
           triggerReminder(matchingMedications);
         }
       }
@@ -169,7 +171,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const interval = setInterval(checkReminders, 60000);
 
     return () => clearInterval(interval);
-  }, [user, medications, pendingReminder, triggerReminder]);
+  }, [user, medications, triggerReminder]);
 
   // Handle snooze timer (5 minutes)
   useEffect(() => {
@@ -180,17 +182,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const remaining = Math.max(0, 5 * 60 * 1000 - elapsed);
 
       return setTimeout(() => {
-        // Re-trigger the reminder after 5 minutes
-        if (!pendingReminder) {
+        if (!pendingReminderRef.current) {
           triggerReminder(snoozed.medications);
         }
-        // Remove from snoozed queue
         setSnoozedReminders((prev) => prev.filter((_, i) => i !== index));
       }, remaining);
     });
 
     return () => timers.forEach((t) => clearTimeout(t));
-  }, [snoozedReminders, pendingReminder, triggerReminder]);
+  }, [snoozedReminders, triggerReminder]);
 
   return (
     <AppContext.Provider
